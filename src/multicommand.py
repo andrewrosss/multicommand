@@ -5,6 +5,7 @@ import sys
 from argparse import ArgumentParser
 from argparse import _SubParsersAction  # type: ignore
 from collections.abc import Iterator
+from copy import deepcopy
 from dataclasses import dataclass
 from dataclasses import field
 from importlib import import_module
@@ -83,7 +84,8 @@ def _create_directory_node(
 
     This function assumes that it will receive a package module (directory node).
     """
-    dir_parser = getattr(pkg, parser_variable, ArgumentParser())
+    template = getattr(pkg, parser_variable, None)
+    dir_parser = _copy_parser(template) if template is not None else ArgumentParser()
     dir_node = _DirectoryNode(name, dir_parser)
 
     for info in pkgutil.iter_modules(pkg.__path__, pkg.__name__ + "."):
@@ -101,6 +103,18 @@ def _create_directory_node(
                 dir_node.children.append(_FileNode(suffix, file_parser))
 
     return dir_node
+
+
+def _copy_parser(parser: ArgumentParser) -> ArgumentParser:
+    """Keep discovered commands out of the module-level parser on repeated builds."""
+    # Defaults may be streams or other objects that must retain their identity.
+    memo = {id(value): value for value in parser._defaults.values()}
+    for action in parser._actions:
+        memo[id(action.default)] = action.default
+        if isinstance(action, _SubParsersAction):
+            # Copy the registry, but leave manually registered parsers intact.
+            memo[id(action.choices)] = action.choices.copy()
+    return deepcopy(parser, memo)
 
 
 def _populate_subparsers_actions(node: _DirectoryNode):

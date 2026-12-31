@@ -57,7 +57,25 @@ echo "Using example from: $SCRIPT_DIR"
 echo ""
 
 # Base command - installs multicommand from repo root and preexisting from example dir
-UV_CMD=(uv run --quiet --with "$REPO_ROOT" --with "$SCRIPT_DIR" python -m preexisting.cli)
+UV_PYTHON=(uv run --quiet --with "$REPO_ROOT" --with "$SCRIPT_DIR" python)
+UV_CMD=("${UV_PYTHON[@]}" -m preexisting.cli)
+
+# Both calls see the same module-level parser.
+run_test "Build twice with pre-existing subparsers" "Hello, World!" \
+    "${UV_PYTHON[@]}" -c '
+import sys
+from multicommand import create_parser
+from preexisting import commands
+
+commands.parser.set_defaults(output=sys.stdout)
+first = create_parser(commands)
+second = create_parser(commands)
+assert first.parse_args(["manual", "5"]).value == 5
+assert "discovered" not in commands.subparsers.choices
+args = second.parse_args(["discovered", "World"])
+assert args.output is sys.stdout
+args.handler(args)
+'
 
 # Test: Parser creation succeeds (this was the original bug - would fail with
 # "cannot have multiple subparser arguments")
